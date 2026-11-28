@@ -233,6 +233,11 @@ lojas:
     ativo: false
     afiliado: ""
 
+  - nome: Zattini
+    dominio: www.zattini.com.br
+    tipo: auto
+    ativo: false
+
   - nome: Mercado Livre
     dominio: lista.mercadolivre.com.br
     tipo: mercadolivre

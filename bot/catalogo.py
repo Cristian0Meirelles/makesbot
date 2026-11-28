@@ -8,7 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import re
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 
@@ -164,7 +164,7 @@ def varrer_loja(loja: dict, agora: dt.datetime) -> list[dict]:
                 guardar(L.buscar_mercadolivre(nome, termo, loja.get("somente_oficial", True)), cat)
             except (L.LojaBloqueada, requests.RequestException) as erro:
                 log.warning("%s: coleta interrompida em %s (%s)", nome, termo, str(erro) if isinstance(erro, L.LojaBloqueada) else type(erro).__name__)
-                break
+                return []
         return list(linhas.values())
 
     if tipo in ("auto", "shopify"):
@@ -172,6 +172,8 @@ def varrer_loja(loja: dict, agora: dt.datetime) -> list[dict]:
             for pagina in range(1, PAGINAS_SHOPIFY + 1):
                 res = L.catalogo_shopify(nome, dominio, pagina)
                 if res is None:
+                    if linhas:
+                        raise RuntimeError(f"{nome}: paginação Shopify interrompida")
                     break
                 guardar(res, None)
                 if len(res) == 0:
@@ -180,6 +182,8 @@ def varrer_loja(loja: dict, agora: dt.datetime) -> list[dict]:
                 log.info("%s (shopify): %d itens", nome, len(linhas))
                 return list(linhas.values())
         except (requests.RequestException, L.LojaBloqueada) as e:
+            if linhas or tipo == "shopify":
+                raise
             log.info("%s shopify: %s", nome, e)
 
     if tipo in ("auto", "vtex"):
@@ -195,15 +199,16 @@ def varrer_loja(loja: dict, agora: dt.datetime) -> list[dict]:
                     try:
                         res = L.pagina_vtex(nome, dominio, termo, p * 50, p * 50 + 49)
                     except (requests.RequestException, L.LojaBloqueada) as e:
-                        log.info("%s/%s: %s", nome, termo, e)
-                        break
+                        raise RuntimeError(f"{nome}: falha na consulta de {termo}") from e
+                    if res is None:
+                        raise RuntimeError(f"{nome}: sem resposta para {termo}")
                     antes = len(linhas)
                     guardar(res, cat)
                     # parou de vir produto novo (ou acabou a lista): próxima busca
                     if not res or len(linhas) == antes or p * 50 + 50 >= 2500:
                         break
         except (requests.RequestException, L.LojaBloqueada) as e:
-            log.info("%s vtex: %s", nome, e)
+            raise RuntimeError(f"{nome}: falha na leitura VTEX") from e
     log.info("%s: %d itens", nome, len(linhas))
     return list(linhas.values())
 
@@ -241,15 +246,27 @@ def montar_vitrine(linhas: list[dict], agora: dt.datetime) -> list[dict]:
 def atualizar_catalogo(cfg: dict, salvar, limpar, agora: dt.datetime | None = None,
                        salvar_vitrine=None, limpar_vitrine=None, extras_vitrine=None) -> int:
     agora = agora or dt.datetime.now(dt.timezone.utc)
-    lojas = [l for l in cfg.get("lojas", []) if l.get("ativo", True) and l.get("tipo") != "mercadolivre"]
+    lojas = [l for l in cfg.get("lojas", []) if l.get("tipo") != "mercadolivre" and l["nome"] != "MAC Cosmetics"]
     total = 0
     todas: list[dict] = []
+    pendentes = []
     with ThreadPoolExecutor(4) as ex:
-        for linhas in ex.map(lambda l: varrer_loja(l, agora), lojas):
-            if linhas:
-                salvar(linhas)
-                total += len(linhas)
-                todas.extend(linhas)
+        tarefas = {ex.submit(varrer_loja, loja, agora): loja["nome"] for loja in lojas}
+        for tarefa in as_completed(tarefas):
+            nome = tarefas[tarefa]
+            try:
+                linhas = tarefa.result()
+            except Exception as erro:
+                log.warning("%s: leitura interrompida (%s)", nome, erro)
+                linhas = []
+            if not linhas:
+                pendentes.append(nome)
+            todas.extend(linhas)
+            total += len(linhas)
+            log.info("%s: consulta encerrada, %d registros", nome, len(linhas))
+    if pendentes:
+        raise RuntimeError(f"{len(lojas)} lojas consultadas. Publicação suspensa. "
+                           f"Sem leitura completa: {', '.join(sorted(pendentes))}")
     # feeds oficiais de afiliados (Awin): MAC, Beleza na Web, Boticário, Natura...
     from .feeds import baixar_awin
     feed = []
@@ -265,7 +282,6 @@ def atualizar_catalogo(cfg: dict, salvar, limpar, agora: dt.datetime | None = No
         for l in feed:
             vistos[(l["loja"], l["url"])] = l
         feed = list(vistos.values())
-        salvar(feed)
         todas.extend(feed)
         total += len(feed)
         log.info("Feeds de afiliados: %d itens de maquiagem", len(feed))
@@ -273,11 +289,9 @@ def atualizar_catalogo(cfg: dict, salvar, limpar, agora: dt.datetime | None = No
     from .manuais import linhas_catalogo as manuais
     man = manuais(cfg, agora)
     if man:
-        salvar(man)
         todas.extend(man)
         total += len(man)
         log.info("Ofertas manuais: %d", len(man))
-    limpar(agora - LIMPAR_APOS)
     # itens que outro robô mantém (ex.: catálogo do TikTok Shop, 2x por dia) entram na vitrine também
     if extras_vitrine:
         try:
@@ -285,7 +299,11 @@ def atualizar_catalogo(cfg: dict, salvar, limpar, agora: dt.datetime | None = No
             todas.extend(extras)
             log.info("Itens de outros robôs na vitrine: %d", len(extras))
         except Exception as e:  # noqa: BLE001
-            log.warning("Não li os itens extras da vitrine: %s", e)
+            raise RuntimeError("Falha ao carregar ofertas dos coletores especializados") from e
+    if total:
+        publicaveis = {(l["loja"], l["url"]): l for l in todas[:total]}
+        salvar(list(publicaveis.values()))
+    limpar(agora - LIMPAR_APOS)
     if salvar_vitrine:
         vit = montar_vitrine(todas, agora)
         salvar_vitrine(vit)

@@ -502,3 +502,21 @@ def test_tiktok_interrompe_quando_pede_verificacao_em_portugues(monkeypatch):
     monkeypatch.setattr(tiktok, "ESPERA_CAPTCHA_SEG", 0)
     with pytest.raises(tiktok.Bloqueado, match="verificação de segurança"):
         tiktok._checar_bloqueio(pagina)
+
+
+def test_catalogo_consulta_todas_antes_de_publicar(monkeypatch):
+    from bot import catalogo
+    import pytest
+    consultadas = set()
+    def ler(loja, agora):
+        consultadas.add(loja["nome"])
+        if loja["nome"] == "A":
+            raise RuntimeError("indisponível")
+        return [{"loja": loja["nome"]}]
+    monkeypatch.setattr(catalogo, "varrer_loja", ler)
+    def escrita(*args):
+        pytest.fail("a rodada incompleta tentou publicar")
+    with pytest.raises(RuntimeError, match="Publicação suspensa"):
+        catalogo.atualizar_catalogo({"lojas": [{"nome": "A"}, {"nome": "B", "ativo": False}]},
+                                    escrita, escrita, salvar_vitrine=escrita)
+    assert consultadas == {"A", "B"}

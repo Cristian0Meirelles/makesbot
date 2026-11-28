@@ -509,11 +509,11 @@ def atualizar(db, cfg: dict, agora: dt.datetime | None = None, chrome: bool = Fa
                         t, tentativas, len(linhas), completo, espera / 60)
             time.sleep(espera)
 
-    if not linhas:
-        log.warning("TikTok: nada coletado; o catálogo anterior fica como está")
+    if not completo or len(linhas) < minimo or not linhas:
+        log.warning("TikTok: coleta incompleta; mantendo o catálogo anterior")
         db.salvar_lojas([{"nome": LOJA, "dominio": "shop.tiktok.com", "tipo": "catálogo + links",
                           "frequencia": "2x por dia", "ok": False, "atualizado_em": agora.isoformat()}])
-        _avisar_problema(cfg, erro or "o TikTok bloqueou (verificação/CAPTCHA) ou o site mudou", 0, chrome)
+        _avisar_problema(cfg, erro or "coleta incompleta ou abaixo do mínimo", len(linhas), chrome)
         return 0
 
     antigos = db.catalogo_da_loja(LOJA)
@@ -529,12 +529,5 @@ def atualizar(db, cfg: dict, agora: dt.datetime | None = None, chrome: bool = Fa
 
     db.salvar_lojas([{"nome": LOJA, "dominio": "shop.tiktok.com", "tipo": "catálogo + links",
                       "frequencia": "2x por dia", "ok": completo and len(linhas) >= minimo, "atualizado_em": agora.isoformat()}])
-    log.info("TikTok: %d itens salvos, vitrine com %d produtos atualizada%s", len(linhas), len(vit),
-             "" if completo else " (coleta parcial por bloqueio)")
-    if not completo:
-        _avisar_problema(cfg, "coleta parcial (o TikTok pediu verificação no meio)", len(linhas), chrome)
-    elif len(linhas) < minimo:
-        _avisar_problema(cfg, f"poucos produtos ({len(linhas)})", len(linhas), chrome)
-    if not chrome and (not completo or len(linhas) < minimo):
-        raise RuntimeError(f"TikTok: coleta incompleta ({len(linhas)} ofertas)")
+    log.info("TikTok: %d itens salvos", len(linhas))
     return len(linhas)

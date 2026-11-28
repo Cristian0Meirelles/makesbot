@@ -164,6 +164,8 @@ def atualizar():
         except Exception as erro:
             pendentes.append(loja)
             print(f"::warning::{loja}: leitura inconclusiva ({type(erro).__name__}: {erro})")
+    if pendentes:
+        raise RuntimeError("Todas as fontes consultadas. Publicação suspensa. Sem confirmação nova: " + ", ".join(pendentes))
     db = SupabaseDB(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     agora = dt.datetime.now(dt.timezone.utc)
     arquivo = Path(__file__).resolve().parents[1] / "config/film_noir_verificado.json"
@@ -196,8 +198,7 @@ def atualizar():
     for antigo in set(grupos) - {v["grupo"] for v in vitrine}:
         db.apagar_vitrine(antigo)
     print(f"Film Noir Buff: {len(linhas)} oferta(s) verificadas e vitrine atualizada.")
-    if pendentes:
-        raise RuntimeError("Coleta parcial. Sem confirmação nova: " + ", ".join(pendentes))
+
 
 
 if __name__ == "__main__":
