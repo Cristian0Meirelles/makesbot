@@ -153,13 +153,17 @@ def atualizar():
             "Blush em Pó Skinfinish Colourstruck", "Film Noir Buff")),
     ]
     ofertas = []
+    pendentes = []
     for loja, verificar in fontes:
         try:
             lidas = verificar()
+            if not lidas:
+                pendentes.append(loja)
             ofertas.extend(lidas)
             print(f"{loja}: {len(lidas)} oferta(s) confirmadas")
         except Exception as erro:
-            print(f"::warning::{loja}: leitura inconclusiva ({type(erro).__name__})")
+            pendentes.append(loja)
+            print(f"::warning::{loja}: leitura inconclusiva ({type(erro).__name__}: {erro})")
     db = SupabaseDB(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     agora = dt.datetime.now(dt.timezone.utc)
     arquivo = Path(__file__).resolve().parents[1] / "config/film_noir_verificado.json"
@@ -167,6 +171,14 @@ def atualizar():
     # Inicialização idempotente. Nunca sobrescreve uma coleta posterior nem renova a data.
     db._req("POST", "catalogo?on_conflict=loja,url", json=anteriores,
             headers={"Prefer": "resolution=ignore-duplicates,return=minimal"})
+    # Uma leitura verificada fora do runner também pode atualizar uma oferta existente.
+    # A condição na escrita protege uma leitura simultânea mais recente.
+    for registro in anteriores:
+        if registro["categoria"] != "Blush":
+            continue
+        db._req("PATCH", "catalogo", params={"loja": "eq." + registro["loja"], "url": "eq." + registro["url"],
+                "atualizado_em": "lt." + registro["atualizado_em"]},
+                json={k: registro[k] for k in ("disponivel", "preco", "atualizado_em")})
     linhas = [linha_catalogo(o, o.extra.get("categoria", "Blush"), agora, "") for o in ofertas]
     db.salvar_catalogo(linhas)
     # Corrige a classificação anterior sem alterar o horário da última leitura.
@@ -184,8 +196,8 @@ def atualizar():
     for antigo in set(grupos) - {v["grupo"] for v in vitrine}:
         db.apagar_vitrine(antigo)
     print(f"Film Noir Buff: {len(linhas)} oferta(s) verificadas e vitrine atualizada.")
-    if not ofertas:
-        raise RuntimeError("Vitrine publicada com a última leitura. Lojas sem confirmação nova.")
+    if pendentes:
+        raise RuntimeError("Coleta parcial. Sem confirmação nova: " + ", ".join(pendentes))
 
 
 if __name__ == "__main__":
