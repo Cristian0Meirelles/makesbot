@@ -489,3 +489,16 @@ def test_tiktok_variante_brasileira_exige_estoque_explicito():
     assert ofertas_do_produto(url.replace("/br/", "/us/"), pagina()) == []
     del produto["offers"]["availability"]
     assert ofertas_do_produto(url, pagina()) == []
+
+
+def test_tiktok_interrompe_quando_pede_verificacao_em_portugues(monkeypatch):
+    from bot import tiktok_catalogo as tiktok
+    from unittest.mock import Mock
+    import pytest
+
+    pagina = Mock()
+    pagina.title.return_value = "TikTok Shop"
+    pagina.inner_text.return_value = "Conclua a verificação de segurança para continuar"
+    monkeypatch.setattr(tiktok, "ESPERA_CAPTCHA_SEG", 0)
+    with pytest.raises(tiktok.Bloqueado, match="verificação de segurança"):
+        tiktok._checar_bloqueio(pagina)

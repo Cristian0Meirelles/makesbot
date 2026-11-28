@@ -368,6 +368,7 @@ async function abrirComparacao(g, cat, corEscolhida) {
   const nomeProduto = g.nome || ref.produto;
   const [, paletas, produtosTikTok] = await Promise.all([carregarOficiais(), carregarPaletas(), carregarProdutosTikTok()]);
   const tikTok = produtosTikTok[ref.grupo];
+  const ultimaColetaTikTok = LOJAS.find(l => l.nome === "TikTok Shop");
   const linkTikTok = !porLoja.has("TikTok Shop") && tikTok?.categoria === cat && linkProduto(tikTok.url);
   const pendentes = ["Mercado Livre", "TikTok Shop"].filter(loja =>
     !porLoja.has(loja) && !(loja === "TikTok Shop" && linkTikTok));
@@ -405,7 +406,8 @@ async function abrirComparacao(g, cat, corEscolhida) {
           </div>`).join("") || `<div class="vazio">Sem lojas para esta cor ainda.</div>`}
           ${linkTikTok ? `<div class="linha-loja">${logoLoja("TikTok Shop")}
             <div><div class="ln">TikTok Shop</div><div>${esc(tikTok.produto)}</div>
-            <small>Preço e estoque desta cor aguardando confirmação.</small></div>
+            <small>Confira o preço e o estoque desta cor no TikTok.</small>
+            ${ultimaColetaTikTok?.ok === false && ultimaColetaTikTok.atualizado_em ? `<small>Última coleta do TikTok Shop incompleta · ${esc(tempo(ultimaColetaTikTok.atualizado_em))}</small>` : ""}</div>
             <div></div><a class="btn btn-linha btn-sm" href="${esc(tikTok.url)}" target="_blank" rel="noopener">Selecionar opções</a></div>` : ""}
           ${outras.size ? `<h3>Outras lojas deste produto</h3>${[...outras.values()].map(r => `<div class="linha-loja">
             ${logoLoja(r.loja)}<div><div class="ln">${esc(r.loja)}${r.loja === oficial?.loja ? SELO_OFICIAL : ""}</div>

@@ -168,19 +168,23 @@ _JS_CARDS = """() => [...document.querySelectorAll('a[href*="/pdp/"]')].map(a =>
 
 def _tem_verificacao(page) -> bool:
     try:
-        if "security check" in (page.title() or "").lower():
+        titulo = normalizar(page.title() or "")
+        if "security check" in titulo or "verificacao de seguranca" in titulo:
             return True
         corpo = page.inner_text("body", timeout=3000)[:2000].lower()
     except Exception:  # noqa: BLE001
         return False
-    return "verify to continue" in corpo or "drag the puzzle" in corpo
+    return any(aviso in normalizar(corpo) for aviso in (
+        "verify to continue", "drag the puzzle", "verifique para continuar",
+        "arraste a peca do quebra cabeca", "conclua a verificacao de seguranca",
+    ))
 
 
 def _checar_bloqueio(page):
     if not _tem_verificacao(page):
         return
     if ESPERA_CAPTCHA_SEG <= 0:
-        raise Bloqueado(page.url)
+        raise Bloqueado("verificação de segurança")
     log.warning("O TikTok pediu verificação. Resolva o quebra-cabeça na janela do Chrome "
                 "(espero até %d min)...", ESPERA_CAPTCHA_SEG // 60)
     try:
@@ -194,7 +198,7 @@ def _checar_bloqueio(page):
             log.info("Verificação resolvida, continuando.")
             time.sleep(2)
             return
-    raise Bloqueado(page.url)
+    raise Bloqueado("verificação de segurança")
 
 
 def _abrir(page, url):
@@ -407,6 +411,8 @@ def coletar(cfg: dict, agora: dt.datetime | None = None, chrome: bool = False) -
                     for variante in variantes:
                         ofertas[variante.url] = (variante, cat)
                     log.info("TikTok produto prioritário: %d variantes confirmadas", len(variantes))
+                except Bloqueado:
+                    raise
                 except Exception as exc:
                     log.warning("Falha ao consultar produto prioritário: %s", exc)
                     completo = False
@@ -450,7 +456,7 @@ def coletar(cfg: dict, agora: dt.datetime | None = None, chrome: bool = False) -
                 time.sleep(1)
         except Bloqueado as b:
             completo = False
-            log.warning("TikTok pediu verificação (CAPTCHA) em %s — salvando o que deu pra pegar", b)
+            log.warning("Coleta do TikTok interrompida: %s. Preservando as ofertas já lidas.", b)
         finally:
             browser.close()
 
