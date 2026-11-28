@@ -56,26 +56,33 @@ def atualizar():
     paginas = {}
     for categoria in CATEGORIAS:
         _, html = _pagina_cadastrada(f"{SITE}/products/{categoria}")
-        for caminho in re.findall(r'href="(/product/\d+/(\d+)/[^"?#]+)', html):
+        caminhos = re.findall(r'href="(/product/\d+/(\d+)/[^"?#]+)', html)
+        if not caminhos:
+            raise RuntimeError(f"Categoria MAC sem listagem: {categoria}")
+        for caminho in caminhos:
             url, codigo = caminho
             paginas.setdefault(codigo, urljoin(SITE, url))
     agora = dt.datetime.now(dt.timezone.utc)
-    total = 0
+    registros = {}
+    pendentes = []
     for url in paginas.values():
         try:
             ofertas = verificar_link("MAC Cosmetics", url)
         except Exception as erro:
             print(f"::warning::{url}: {type(erro).__name__}")
-            continue
-        linhas = montar_linhas([(o, categoria_da_url(url)) for o in ofertas], agora)
-        if linhas:
-            db.salvar_catalogo(linhas)
-            grupos = sorted({l["grupo"] for l in linhas})
-            db.salvar_vitrine(montar_vitrine(db.catalogo_por_grupos(grupos), agora))
-            total += len(linhas)
-    if not total:
-        raise RuntimeError("Nenhuma oferta oficial importada")
-    print(f"{total} ofertas oficiais importadas.")
+            ofertas = []
+        if not ofertas:
+            pendentes.append(url)
+        for linha in montar_linhas([(o, categoria_da_url(url)) for o in ofertas], agora):
+            registros[linha["url"]] = linha
+    if pendentes or not registros:
+        raise RuntimeError(f"Publicação MAC suspensa: {len(pendentes)} páginas pendentes, "
+                           f"{len(registros)} ofertas lidas")
+    linhas = list(registros.values())
+    db.salvar_catalogo(linhas)
+    grupos = sorted({l["grupo"] for l in linhas})
+    db.salvar_vitrine(montar_vitrine(db.catalogo_por_grupos(grupos), agora))
+    print(f"{len(linhas)} ofertas oficiais importadas.")
 
 
 if __name__ == "__main__":

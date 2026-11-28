@@ -284,6 +284,8 @@ def coletar_loja(page, loja: dict, agora: dt.datetime, espera_verif: int) -> tup
             log.info("%s: erro em %s: %s", nome, url, e)
             completo = False
             continue
+        if not achados:
+            completo = False
         ofertas += [(o, dica or categoria_da_url(url)) for o in achados]
         if i % 25 == 0:
             log.info("%s: %d/%d produtos lidos", nome, i, len(produtos))
@@ -326,7 +328,7 @@ def atualizar(db, cfg: dict, chrome: bool = False, so_loja: str | None = None, s
                 if seco:
                     total += len(linhas)
                     continue
-                if linhas:
+                if ok:
                     antigos = db.catalogo_da_loja(loja["nome"])
                     grupos = {l["grupo"] for l in linhas} | {r["grupo"] for r in antigos}
                     db.salvar_catalogo(linhas)  # o que sumir do site sai sozinho em 2 dias (limpeza do catálogo)
